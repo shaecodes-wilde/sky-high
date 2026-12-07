@@ -15,3 +15,7 @@ Physics runs at 60 Hz. Animation, Bloom and visual presets must never change sim
 Validate complete movement phrases with the production World, carrying velocity, dash resources and world state between contacts. Do not describe independent jump tests or mocked integrations as completed routes. Report measured reachability separately from human comfort/feel-testing.
 
 Run the complete tests and production type-check/build, retain repeatable evidence, and check git diff whitespace before handoff. Use isolated worktrees and explicit file ownership for parallel work. Do not overwrite or silently integrate independent art branches. Do not merge into the default branch or publish without the user's approval.
+
+## Local CI
+
+Before pushing, run `./scripts/verify`. Pushes and `gh pr merge` are gated by local-ci; never use `--no-verify`, `--admin` or `--auto`.

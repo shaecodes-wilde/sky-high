@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Local CI gate. local-ci runs this before every push and every `gh pr merge`.
+# Works in a fresh clean checkout; needs no secrets, services or devices.
+#   ./scripts/verify
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PYTHONDONTWRITEBYTECODE=1
+
+start=$SECONDS
+summary=()
+failed=0
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+
+run() { # run <name> <command...>: record PASS/FAIL and keep going
+  local name=$1 t=$SECONDS; shift
+  printf '\n==> %s\n' "$name"
+  if "$@"; then summary+=("PASS  $name ($((SECONDS - t))s)")
+  else summary+=("FAIL  $name ($((SECONDS - t))s)"); failed=1; fi
+}
+skip() { printf '\nSKIP: %s (%s)\n' "$1" "$2"; summary+=("SKIP  $1 ($2)"); }
+
+hygiene() { python3 -I scripts/repo_checks.py "$@" | tee "$log"; }
+
+install_deps() {
+  if [ ! -d node_modules ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then
+    npm ci --no-audit --no-fund
+  else
+    echo "node_modules is up to date with package-lock.json"
+  fi
+}
+
+run "repo hygiene (JSON, links, size, secrets)" hygiene
+while IFS= read -r line; do summary+=("SKIP  ${line#SKIP: }"); done < <(grep '^SKIP: ' "$log" || true)
+
+run "install dependencies (npm ci)" install_deps
+if [[ ${summary[-1]} == PASS* ]]; then
+  run "typecheck (tsc --noEmit)" npx --no-install tsc --noEmit
+  run "tests (vitest, 2 workers)" npx --no-install vitest run --maxWorkers=2
+  run "production build (vite build)" npx --no-install vite build --logLevel warn
+else
+  skip "typecheck, tests and build" "dependencies did not install"
+fi
+skip "browser playtests and evidence capture" "run by hand in the dev browser console; see docs/SKYFLOW_LABORATORY.md"
+
+printf '\n== verify summary (%ss)\n' "$((SECONDS - start))"
+printf '  %s\n' "${summary[@]}"
+if [ "$failed" -ne 0 ]; then echo "verify: FAIL"; exit 1; fi
+echo "verify: PASS"
